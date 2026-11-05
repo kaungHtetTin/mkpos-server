@@ -39,6 +39,11 @@ class ProductWriter
             $query = DB::table('products')->where('business_id', $businessId)->where('id', $id);
             $old = (clone $query)->lockForUpdate()->first();
             abort_unless($old, 404, 'Product not found');
+            if ($data['base_unit'] !== (trim((string) ($old->base_unit ?? '')) ?: 'Unit')) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'base_unit' => 'Stock unit cannot be changed on an existing product because stock, costs and history use this unit.',
+                ]);
+            }
             app(EcommerceInventory::class)->assertEditable($old, $data);
             $query->update(['name' => $data['name'], 'sku' => $data['sku'] ?? '', 'barcode' => trim($data['barcode'] ?? ''),
                 'category' => $data['category'] ?? '', 'base_unit' => $data['base_unit'], 'purchase_unit' => $data['purchase_unit'],

@@ -52,6 +52,14 @@ class MobileProductApiTest extends TestCase
             ->assertJsonPath('id', $product['id'])
             ->assertJsonPath('name', 'Paged Product');
 
+        $this->putJson('/api/products/'.$product['id'], [
+            'name' => 'Paged Product', 'price' => 1000, 'cost' => 500,
+            'stock' => 1, 'base_unit' => 'Carton',
+        ])->assertUnprocessable()->assertJsonValidationErrors('base_unit');
+        $this->assertDatabaseHas('products', [
+            'id' => $product['id'], 'base_unit' => 'Unit', 'stock' => 1, 'cost' => 500,
+        ]);
+
         Storage::fake('local');
         $this->post('/api/products/'.$product['id'].'/photo', [
             'photo' => UploadedFile::fake()->createWithContent('product.png', $this->png(240, 240)),

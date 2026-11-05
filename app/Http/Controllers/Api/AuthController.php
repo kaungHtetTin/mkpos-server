@@ -54,6 +54,8 @@ class AuthController extends Controller
                 'shop_name' => $business->name,
                 'currency' => $business->currency,
                 'price_types' => 'Retail',
+                'payment_methods' => 'Cash',
+                \App\Http\Controllers\Api\BusinessSetupController::KEY => json_encode(['version' => 1, 'step' => 1, 'status' => 'pending']),
             ];
             foreach ($settings as $key => $value) {
                 DB::table('settings')->insert([

@@ -54,4 +54,52 @@ class ShopOwnerLocationTest extends TestCase
         $this->getJson('/api/shop-admin/owner-location')->assertJsonPath('submitted', false);
         $this->getJson('/api/shop-admin/orders')->assertForbidden()->assertJsonPath('code', 'shop_location_required');
     }
+
+    public function test_first_location_starts_setup_and_completion_is_durable(): void
+    {
+        $coordinates = ['latitude' => 16, 'longitude' => 96, 'accuracy' => 10];
+        $this->getJson('/api/shop-admin/owner-location')->assertJsonPath('setup', null);
+        $this->postJson('/api/shop-admin/owner-location', $coordinates)->assertOk()->assertJsonPath('setup.status', 'pending')->assertJsonPath('setup.step', 1);
+        $this->putJson('/api/shop-admin/setup', ['status' => 'pending', 'step' => 5, 'version' => 2])->assertOk()->assertJsonPath('setup.step', 5);
+        $this->getJson('/api/shop-admin/owner-location')->assertJsonPath('setup.step', 5);
+        $this->putJson('/api/shop-admin/setup', ['status' => 'pending', 'step' => 8, 'version' => 2])->assertUnprocessable();
+        $this->getJson('/api/shop-admin/settings')->assertOk();
+        DB::table('storefront_settings')->where('business_id', $this->owner['business']['id'])->update(['description' => 'Configured online shop']);
+        $this->putJson('/api/shop-admin/setup', ['status' => 'complete', 'step' => 7, 'version' => 2])->assertOk()->assertJsonPath('setup.status', 'complete');
+        $this->putJson('/api/shop-admin/setup', ['status' => 'pending', 'step' => 2, 'version' => 2])->assertOk()->assertJsonPath('setup.status', 'complete');
+        $this->postJson('/api/shop-admin/owner-location', $coordinates)->assertOk()->assertJsonPath('setup.status', 'complete');
+        $this->getJson('/api/shop-admin/owner-location')->assertJsonPath('setup.status', 'complete');
+    }
+
+    public function test_empty_existing_shops_start_setup_and_configured_shops_are_not_prompted(): void
+    {
+        $coordinates = ['latitude' => 16, 'longitude' => 96, 'accuracy' => 10];
+        $this->postJson('/api/shop-admin/owner-location', $coordinates)->assertOk();
+        DB::table('settings')->where('business_id', $this->owner['business']['id'])->where('key', 'shop_setup_v1')->delete();
+        $this->getJson('/api/shop-admin/owner-location')->assertOk()->assertJsonPath('setup.status', 'pending');
+        $this->getJson('/api/shop-admin/settings')->assertOk();
+        DB::table('storefront_settings')->where('business_id', $this->owner['business']['id'])->update(['description' => 'Already configured shop']);
+        DB::table('settings')->where('business_id', $this->owner['business']['id'])->where('key', 'shop_setup_v1')->delete();
+        $this->postJson('/api/shop-admin/owner-location', $coordinates)->assertOk()->assertJsonPath('setup', null);
+        $this->putJson('/api/shop-admin/setup', ['status' => 'pending', 'step' => 1, 'version' => 2])->assertStatus(409);
+        $staff = User::create(['business_id' => $this->owner['business']['id'], 'name' => 'Staff', 'email' => Str::uuid().'@example.com', 'password' => bcrypt('password123'), 'role' => 'staff', 'is_active' => true]);
+        $this->actingAs($staff, 'web');
+        $this->putJson('/api/shop-admin/setup', ['status' => 'complete', 'step' => 7, 'version' => 2])->assertForbidden();
+    }
+
+    public function test_completion_marker_alone_does_not_hide_setup_when_the_shop_has_no_data(): void
+    {
+        $this->postJson('/api/shop-admin/owner-location', ['latitude' => 16, 'longitude' => 96, 'accuracy' => 10])->assertOk();
+        $this->putJson('/api/shop-admin/setup', ['status' => 'complete', 'step' => 7, 'version' => 2])->assertOk();
+        $this->getJson('/api/shop-admin/owner-location')->assertOk()->assertJsonPath('setup.status', 'pending')->assertJsonPath('setup.step', 1);
+    }
+
+    public function test_configured_shop_does_not_start_setup_even_on_first_location_approval(): void
+    {
+        DB::table('storefront_settings')->insert([
+            'business_id' => $this->owner['business']['id'], 'slug' => 'configured-'.Str::uuid(), 'display_name' => 'Configured shop',
+            'description' => 'An existing customer shop', 'delivery_zones' => '[]', 'payment_methods' => '[]', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->postJson('/api/shop-admin/owner-location', ['latitude' => 16, 'longitude' => 96, 'accuracy' => 10])->assertOk()->assertJsonPath('setup', null);
+    }
 }

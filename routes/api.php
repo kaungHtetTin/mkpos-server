@@ -108,6 +108,9 @@ Route::middleware(['auth:sanctum', VerifyPasswordReset::class, 'business'])->gro
         });
     });
     Route::get('/auth/me', [AuthController::class, 'me']);
+    Route::get('/business-setup', [\App\Http\Controllers\Api\BusinessSetupController::class, 'show'])->middleware('owner');
+    Route::put('/business-setup', [\App\Http\Controllers\Api\BusinessSetupController::class, 'update'])->middleware(['owner', 'subscription']);
+    Route::post('/business-setup/product', [\App\Http\Controllers\Api\BusinessSetupController::class, 'product'])->middleware(['owner', 'subscription', 'module:products']);
 
     Route::post('/mcp/access', [McpSupportAccessController::class, 'owner'])->middleware('throttle:120,1');
     Route::put('/auth/profile', [AuthController::class, 'updateProfile'])

@@ -139,6 +139,7 @@ Route::prefix('shop-admin')->middleware(['auth:sanctum', 'business', RequireShop
     // Order resolution remains available after subscription expiry. Only configuration
     // and publication inherit the regular subscription write restrictions.
     Route::middleware(['subscription', 'module:ecommerce_settings'])->group(function () {
+        Route::put('/setup', [OwnerLocationController::class, 'setup']);
         Route::get('/settings', [AdminController::class, 'settings']);
         Route::put('/settings', [AdminController::class, 'updateSettings']);
         Route::post('/cover', [ShopCoverController::class, 'store']);
