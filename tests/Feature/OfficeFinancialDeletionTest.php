@@ -23,7 +23,9 @@ class OfficeFinancialDeletionTest extends TestCase
         $this->putJson('/api/office/businesses/'.$business.'/subscription', ['subscription_plan_id' => $plan])->assertOk();
         $subscription = (array) DB::table('business_subscriptions')->where('business_id', $business)->first();
         $payments = DB::table('subscription_payments')->where('business_id', $business)->orderBy('id')->pluck('id');
-        $this->getJson('/api/office/financial-report?currency='.$currency)->assertOk()->assertJsonPath('summary.all_time', 50000);
+        $this->getJson('/api/office/financial-report?currency='.$currency)->assertOk()->assertJsonPath('summary.all_time', 50000)
+            ->assertJsonStructure(['recent_sales' => [['business_id', 'business_name']]])
+            ->assertJsonPath('recent_sales.0.business_id', $business);
         $this->deleteJson('/api/office/financial-records/'.$payments[0])->assertOk();
         $this->assertDatabaseMissing('subscription_payments', ['id' => $payments[0]]);
         $this->assertDatabaseHas('subscription_payments', ['id' => $payments[1]]);

@@ -16,6 +16,8 @@ class AuthenticatePlatformCustomer implements \Illuminate\Contracts\Auth\Middlew
         abort_unless($customer, 401, 'Please sign in to your customer account.');
         // Never populate the staff guard or business tenant context.
         $request->attributes->set('platform_customer', $customer);
-        return $next($request);
+        $response = $next($request);
+        if ($response->getStatusCode() < 400) app(\App\Services\UserActivity::class)->record('customers', $customer->id);
+        return $response;
     }
 }

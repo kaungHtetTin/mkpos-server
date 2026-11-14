@@ -32,7 +32,7 @@ class BusinessSubscriptionController extends Controller
             'page' => ['sometimes', 'integer', 'min:1'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
             'q' => ['nullable', 'string', 'max:200'],
-            'access' => ['sometimes', Rule::in(['all', 'trial', 'paid', 'expired', 'cancelled', 'scheduled', 'none'])],
+            'access' => ['sometimes', Rule::in(['all', 'trial', 'paid', 'expired', 'paid_expired', 'cancelled', 'scheduled', 'none'])],
             'prospect' => ['sometimes', Rule::in(['all', 'requested', 'engaged', 'setup', 'early', 'paid'])],
             'sort' => ['sometimes', Rule::in(['newest', 'potential', 'activity'])],
             'deletion_candidate' => ['sometimes', Rule::in(['all', 'suggested'])],
@@ -48,8 +48,24 @@ class BusinessSubscriptionController extends Controller
         }
         foreach (['access' => 'access_state', 'prospect' => 'prospect'] as $parameter => $column) {
             if ($request->query($parameter, 'all') !== 'all') {
-                $query->where($column, $request->query($parameter));
+                $query->where($column, $request->query($parameter) === 'paid_expired' ? 'expired' : $request->query($parameter));
             }
+        }
+        if ($request->query('access') === 'paid_expired') {
+            $query->whereExists(function ($history) {
+                $history->selectRaw('1')->from('business_subscriptions as purchased')
+                    ->join('subscription_plans as purchased_plan', 'purchased_plan.id', '=', 'purchased.subscription_plan_id')
+                    ->whereColumn('purchased.business_id', 'business_index.id')
+                    ->where('purchased.price_paid', '>', 0)
+                    ->where('purchased.starts_at', '<=', now())
+                    ->where(function ($paid) {
+                        $paid->where('purchased.access_type', 'paid')
+                            ->orWhere(function ($legacy) {
+                                $legacy->whereNull('purchased.access_type')
+                                    ->where('purchased_plan.slug', '<>', config('mkpos.trial.plan_slug', 'free-trial'));
+                            });
+                    });
+            });
         }
         if ($request->query('deletion_candidate', 'all') === 'suggested') {
             $cutoff = now()->subDays(30);
@@ -172,9 +188,11 @@ class BusinessSubscriptionController extends Controller
 
     private function businessSummary(int $businessId): array
     {
-        $products = DB::table('products')->where('business_id', $businessId)->where('is_active', true);
-        $productSummary = (clone $products)->selectRaw(
-            'COUNT(*) as product_count, COALESCE(SUM(stock), 0) as stock_units, COALESCE(SUM(stock * cost), 0) as inventory_cost'
+        $products = DB::table('products')->where('products.business_id', $businessId)->where('products.is_active', true);
+        $productSummary = (clone $products)->leftJoin('ecommerce_product_settings as published', function ($join) use ($businessId) {
+            $join->on('published.product_id', '=', 'products.id')->where('published.business_id', $businessId)->where('published.published', true);
+        })->selectRaw(
+            'COUNT(*) as product_count, COUNT(published.product_id) as published_product_count, COALESCE(SUM(stock), 0) as stock_units, COALESCE(SUM(stock * cost), 0) as inventory_cost'
         )->first();
 
         $sales = DB::table('sales')->where('business_id', $businessId)->where('status', 'completed');
@@ -213,6 +231,7 @@ class BusinessSubscriptionController extends Controller
         return [
             'customer_count' => DB::table('customers')->where('business_id', $businessId)->where('is_active', true)->count(),
             'product_count' => (int) $productSummary->product_count,
+            'published_product_count' => (int) $productSummary->published_product_count,
             'supplier_count' => DB::table('suppliers')->where('business_id', $businessId)->where('is_active', true)->count(),
             'staff_count' => DB::table('users')->where('business_id', $businessId)->where('role', '<>', 'owner')->where('is_active', true)->count(),
             'stock_units' => (float) $productSummary->stock_units,

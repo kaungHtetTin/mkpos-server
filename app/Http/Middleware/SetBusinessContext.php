@@ -40,7 +40,9 @@ class SetBusinessContext
 
         $this->context->set($businessId);
         try {
-            return $next($request);
+            $response = $next($request);
+            if ($response->getStatusCode() < 400) app(\App\Services\UserActivity::class)->record('business', $user->id);
+            return $response;
         } finally {
             $this->context->clear();
             if ($tokenAuthenticated) Auth::forgetGuards();

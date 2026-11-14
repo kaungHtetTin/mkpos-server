@@ -66,6 +66,40 @@ class SubscriptionEntitlementContractTest extends TestCase
         $this->assertNull($status['lifecycle_notice']);
     }
 
+    public function test_paid_renewal_notice_boundaries_do_not_restrict_active_access(): void
+    {
+        Carbon::setTestNow('2026-08-20 10:00:00 UTC');
+        $session = $this->registerBusiness('Renewal Shop', 'entitlement-renewal@example.com');
+        $id = $this->addSubscription($session['business']['id'], 'renewal-paid', 'active', '2026-08-01 10:00:00', null);
+
+        foreach ([null, 8, 7, 4, 3, 1, 0] as $days) {
+            DB::table('business_subscriptions')->where('id', $id)->update([
+                'starts_at' => '2026-08-01 10:00:00',
+                'ends_at' => $days === null ? null : Carbon::now()->addDays($days)->timezone(config('app.timezone'))->format('Y-m-d H:i:s'),
+            ]);
+            $response = $this->getJson('/api/subscription')->assertOk();
+            $this->assertSame($days !== 0, $response->json('is_valid'), $response->getContent());
+            $response->assertJsonPath('days_remaining', $days)
+                ->assertJsonPath('is_valid', $days !== 0)
+                ->assertJsonPath('can_mutate', $days !== 0);
+
+            if ($days === null || $days > 7) {
+                $response->assertJsonPath('notice_code', null)->assertJsonPath('lifecycle_notice', null);
+            } elseif ($days === 0) {
+                $response->assertJsonPath('notice_code', 'subscription_expired');
+            } else {
+                $response->assertJsonPath('notice_code', 'subscription_ending')
+                    ->assertJsonPath('lifecycle_notice.code', 'subscription_ending')
+                    ->assertJsonPath('lifecycle_notice.stage', $days <= 3 ? 'warning' : 'reminder')
+                    ->assertJsonPath('lifecycle_notice.severity', $days <= 3 ? 'danger' : 'warning')
+                    ->assertJsonPath('lifecycle_notice.restrictions', [])
+                    ->assertJsonPath('lifecycle_notice.action.target', 'billing')
+                    ->assertJsonPath('capabilities.data_export', true)
+                    ->assertJsonPath('capabilities.data_restore', true);
+            }
+        }
+    }
+
     public function test_cancelled_paid_plan_stays_available_until_its_end_then_expires(): void
     {
         Carbon::setTestNow('2026-08-20 10:00:00 UTC');

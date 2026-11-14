@@ -213,14 +213,24 @@ class ProductController extends ApiController
             if ($products->count() !== count($data['ids'])) {
                 throw ValidationException::withMessages(['ids' => 'Some selected products are no longer available. Refresh the list and select them again.']);
             }
-            foreach ($products as $product) {
-                abort_if(app(EcommerceInventory::class)->reserved($product->id, $businessId) > 0, 409,
-                    "Resolve online orders for {$product->name} before deleting these products.");
+            // Product locks also serialize checkout/reservation changes. Check
+            // the whole selection together instead of querying each product.
+            $reservedIds = DB::table('ecommerce_stock_reservations')->where('business_id', $businessId)
+                ->whereIn('product_id', $data['ids'])->where('status', 'active')
+                ->groupBy('product_id')->havingRaw('SUM(quantity) > 0')->pluck('product_id');
+            $skipped = $products->whereIn('id', $reservedIds)->map(fn ($product) => [
+                'id' => (int) $product->id,
+                'name' => $product->name,
+                'reason' => 'Reserved by unfinished online orders. Complete or cancel those orders before deleting this product.',
+            ])->values()->all();
+            $deletedIds = $products->whereNotIn('id', $reservedIds)->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+            if ($deletedIds !== []) {
+                DB::table('products')->where('business_id', $businessId)->whereIn('id', $deletedIds)
+                    ->update(['is_active' => false, 'updated_at' => now()]);
             }
-            DB::table('products')->where('business_id', $businessId)->whereIn('id', $data['ids'])
-                ->update(['is_active' => false, 'updated_at' => now()]);
 
-            return ['ok' => true, 'deleted_count' => $products->count()];
+            return ['ok' => true, 'deleted_count' => count($deletedIds), 'deleted_ids' => $deletedIds,
+                'skipped_count' => count($skipped), 'skipped_products' => $skipped];
         });
     }
 

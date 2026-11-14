@@ -32,7 +32,7 @@ class AuditOfficeAction
                     'admin_id' => $admin->id, 'admin_name' => $admin->name, 'admin_email' => $admin->email,
                     'action' => class_basename($request->route()->getActionName()),
                     'method' => $request->method(), 'path' => $request->path(),
-                    'details' => json_encode($details), 'created_at' => now(),
+                    'details' => json_encode($details + $request->only(['storefront_enabled'])), 'created_at' => now(),
                 ]);
             }
 

@@ -189,7 +189,9 @@ class SubscriptionService
         }
 
         if ($valid) {
-            return null;
+            return $accessType === 'paid' && $daysRemaining !== null && $daysRemaining <= 7
+                ? 'subscription_ending'
+                : null;
         }
 
         return match ($reason) {
@@ -235,6 +237,18 @@ class SubscriptionService
             $notice['title'] = 'Subscription suspended';
             $notice['message'] = 'You can view existing data until the paid-through date, but changes are disabled. Reactivate or renew the plan to continue working.';
             $notice['restrictions'] = ['mutations'];
+
+            return $notice;
+        }
+
+        if ($code === 'subscription_ending' && $valid) {
+            $urgent = $daysRemaining !== null && $daysRemaining <= 3;
+            $notice['stage'] = $urgent ? 'warning' : 'reminder';
+            $notice['severity'] = $urgent ? 'danger' : 'warning';
+            $notice['title'] = $urgent ? 'Your plan expires very soon.' : 'Your plan is ending soon.';
+            $notice['message'] = $urgent
+                ? 'Renew now to avoid an interruption when your current plan expires.'
+                : 'Renew your plan before it expires to continue using the service.';
 
             return $notice;
         }

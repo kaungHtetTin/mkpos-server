@@ -289,6 +289,7 @@ Route::get('/branding/assets/{asset}', [BrandingController::class, 'asset'])->wh
 
 Route::post('/office/auth/login', [OfficeAuthController::class, 'login'])->middleware('throttle:120,1');
 Route::middleware(['office.auth', AuditOfficeAction::class])->prefix('office')->group(function () {
+    Route::get('/user-analytics', \App\Http\Controllers\Office\UserAnalyticsController::class);
     Route::get('/assistant-approvals', [\App\Http\Controllers\Office\AssistantApprovalController::class, 'index']);
     Route::post('/assistant-approvals/{id}/approve', [\App\Http\Controllers\Office\AssistantApprovalController::class, 'approve'])->whereNumber('id')->middleware('throttle:120,1');
     Route::post('/assistant-approvals/{id}/reject', [\App\Http\Controllers\Office\AssistantApprovalController::class, 'reject'])->whereNumber('id')->middleware('throttle:120,1');
@@ -408,8 +409,12 @@ Route::middleware(['office.auth', AuditOfficeAction::class])->prefix('office')->
     Route::put('/payment-methods/{id}', [PaymentMethodController::class, 'update']);
     Route::delete('/payment-methods/{id}', [PaymentMethodController::class, 'destroy']);
     Route::get('/businesses', [BusinessSubscriptionController::class, 'index']);
+    Route::get('/shop-distribution', \App\Http\Controllers\Office\ShopDistributionController::class);
+    Route::get('/subscription-calendar', [\App\Http\Controllers\Office\SubscriptionCalendarController::class, 'index']);
+    Route::get('/subscription-calendar/day', [\App\Http\Controllers\Office\SubscriptionCalendarController::class, 'day']);
     Route::delete('/businesses', [BusinessSubscriptionController::class, 'destroyBusinesses'])->middleware('throttle:120,1');
     Route::get('/businesses/{businessId}', [BusinessSubscriptionController::class, 'show']);
+    Route::put('/businesses/{businessId}/storefront', \App\Http\Controllers\Office\BusinessStorefrontController::class)->whereNumber('businessId')->middleware('throttle:120,1');
     Route::put('/businesses/{businessId}/owner-password', [BusinessSubscriptionController::class, 'resetOwnerPassword'])->middleware('throttle:120,1');
     Route::get('/subscription-requests', [BusinessSubscriptionController::class, 'requests']);
     Route::get('/subscription-payments', [FinancialReportController::class, 'payments']);

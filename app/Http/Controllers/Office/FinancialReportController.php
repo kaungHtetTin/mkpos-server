@@ -136,6 +136,7 @@ class FinancialReportController extends Controller
             ->where('payments.currency', $currency)
             ->select(
                 'payments.id',
+                'payments.business_id',
                 'payments.type',
                 'payments.amount',
                 'payments.currency',

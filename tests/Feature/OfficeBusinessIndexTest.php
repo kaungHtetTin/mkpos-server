@@ -48,4 +48,40 @@ class OfficeBusinessIndexTest extends TestCase
     {
         $this->getJson('/api/office/businesses')->assertUnauthorized();
     }
+
+    public function test_previously_paid_expired_filter_uses_purchase_history_and_current_access(): void
+    {
+        $prefix = 'Winback-'.Str::uuid();
+        $plan = DB::table('subscription_plans')->insertGetId(['name' => 'Paid', 'slug' => Str::uuid(), 'price' => 100, 'duration_days' => 30]);
+        $trial = DB::table('subscription_plans')->where('slug', config('mkpos.trial.plan_slug', 'free-trial'))->value('id')
+            ?? DB::table('subscription_plans')->insertGetId(['name' => 'Trial', 'slug' => config('mkpos.trial.plan_slug', 'free-trial'), 'price' => 0, 'duration_days' => 7]);
+        $ids = [];
+        foreach (['purchased', 'trial_only', 'free_grant', 'renewed', 'suspended', 'scheduled', 'never', 'legacy', 'active_trial'] as $name) {
+            $ids[$name] = DB::table('businesses')->insertGetId(['name' => $prefix.' '.$name, 'slug' => Str::uuid(), 'created_at' => now(), 'updated_at' => now()]);
+        }
+        $period = function ($name, $type = 'paid', $amount = 100, $status = 'active', $starts = -40, $ends = -10, $planId = null) use ($ids, $plan) {
+            DB::table('business_subscriptions')->insert(['business_id' => $ids[$name], 'subscription_plan_id' => $planId ?? $plan,
+                'access_type' => $type, 'price_paid' => $amount, 'status' => $status,
+                'starts_at' => now()->addDays($starts), 'ends_at' => now()->addDays($ends)]);
+        };
+        $period('purchased'); $period('purchased', 'paid', 150, 'active', -80, -50);
+        $period('trial_only', 'trial', 0, 'active', -40, -10, $trial);
+        $period('free_grant', 'paid', 0);
+        $period('renewed'); $period('renewed', 'paid', 100, 'active', -1, 29);
+        $period('suspended', 'paid', 100, 'cancelled');
+        $period('scheduled', 'paid', 100, 'active', 1, 31);
+        $period('legacy', 'paid', 100, 'expired');
+        $period('active_trial'); $period('active_trial', 'trial', 0, 'active', -1, 6, $trial);
+        $ownerEmail = Str::uuid().'@example.test';
+        DB::table('users')->insert(['business_id' => $ids['purchased'], 'name' => 'Winback owner', 'email' => $ownerEmail, 'password' => Hash::make('password123'), 'role' => 'owner', 'is_active' => true]);
+        $admin = PlatformAdmin::create(['name' => 'QA', 'email' => Str::uuid().'@example.test', 'password' => Hash::make('password123'), 'is_active' => true]);
+        $this->actingAs($admin, 'office');
+        $url = '/api/office/businesses?access=paid_expired&q='.$prefix;
+        $response = $this->getJson($url)->assertOk()->assertJsonPath('total', 2)->assertJsonCount(2, 'items');
+        $this->assertEqualsCanonicalizing([$ids['purchased'], $ids['legacy']], array_column($response->json('items'), 'id'));
+        $this->getJson($url.'&per_page=1&page=999')->assertOk()->assertJsonPath('page', 2)->assertJsonPath('last_page', 2)->assertJsonCount(1, 'items');
+        $this->getJson('/api/office/businesses?access=paid_expired&q='.urlencode($ownerEmail))->assertOk()->assertJsonPath('total', 1)->assertJsonPath('items.0.id', $ids['purchased']);
+        $this->getJson('/api/office/businesses?access=paid_expired&q=Winback%20owner')->assertOk()->assertJsonPath('total', 1);
+        $this->getJson($url.'&prospect=paid')->assertOk()->assertJsonPath('total', 0);
+    }
 }

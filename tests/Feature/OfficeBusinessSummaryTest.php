@@ -54,6 +54,11 @@ class OfficeBusinessSummaryTest extends TestCase
             ['business_id' => $businessId, 'name' => 'Empty item', 'sku' => '', 'barcode' => '', 'category' => '', 'price' => 600, 'cost' => 200, 'base_cost' => 200, 'stock' => 0, 'low_stock_threshold' => 2, 'is_active' => true, 'created_at' => $now, 'updated_at' => $now],
             ['business_id' => $otherBusinessId, 'name' => 'Other item', 'sku' => '', 'barcode' => '', 'category' => '', 'price' => 900, 'cost' => 800, 'base_cost' => 800, 'stock' => 99, 'low_stock_threshold' => 0, 'is_active' => true, 'created_at' => $now, 'updated_at' => $now],
         ]);
+        $inactiveId = DB::table('products')->insertGetId(['business_id' => $businessId, 'name' => 'Inactive published item', 'sku' => '', 'barcode' => '', 'category' => '', 'price' => 600, 'cost' => 200, 'base_cost' => 200, 'stock' => 99, 'low_stock_threshold' => 2, 'is_active' => false, 'created_at' => $now, 'updated_at' => $now]);
+        foreach (DB::table('products')->whereIn('business_id', [$businessId, $otherBusinessId])->get() as $product) {
+            DB::table('ecommerce_product_settings')->insert(['business_id' => $product->business_id, 'product_id' => $product->id,
+                'published' => $product->name !== 'Low item', 'created_at' => $now, 'updated_at' => $now]);
+        }
         $customerId = DB::table('customers')->insertGetId(['business_id' => $businessId, 'name' => 'Summary Customer', 'is_active' => true, 'created_at' => $now, 'updated_at' => $now]);
         DB::table('suppliers')->insert(['business_id' => $businessId, 'name' => 'Summary Supplier', 'is_active' => true, 'created_at' => $now, 'updated_at' => $now]);
         DB::table('users')->insert(['business_id' => $businessId, 'name' => 'Summary Staff', 'email' => 'summary-staff-'.Str::uuid().'@example.com', 'password' => Hash::make('password123'), 'role' => 'staff', 'is_active' => true, 'created_at' => $now, 'updated_at' => $now]);
@@ -71,6 +76,7 @@ class OfficeBusinessSummaryTest extends TestCase
             ->assertOk()
             ->assertJsonPath('business_summary.customer_count', 1)
             ->assertJsonPath('business_summary.product_count', 2)
+            ->assertJsonPath('business_summary.published_product_count', 1)
             ->assertJsonPath('business_summary.supplier_count', 1)
             ->assertJsonPath('business_summary.staff_count', 1)
             ->assertJsonPath('business_summary.stock_units', 5)
@@ -82,6 +88,9 @@ class OfficeBusinessSummaryTest extends TestCase
             ->assertJsonPath('business_summary.purchase_total', 4000)
             ->assertJsonPath('business_summary.outstanding_credit', 2200)
             ->assertJsonPath('business_summary.expense_total', 500);
+        $this->getJson('/api/office/businesses/'.$otherBusinessId)->assertOk()->assertJsonPath('business_summary.published_product_count', 1);
+        DB::table('ecommerce_product_settings')->where('business_id', $businessId)->where('product_id', '<>', $inactiveId)->delete();
+        $this->getJson('/api/office/businesses/'.$businessId)->assertOk()->assertJsonPath('business_summary.published_product_count', 0);
     }
 
     public function test_business_detail_returns_only_the_requested_shop_gps_position(): void
@@ -94,7 +103,8 @@ class OfficeBusinessSummaryTest extends TestCase
             'latitude' => 0, 'longitude' => 96.1234567, 'accuracy' => 12,
             'captured_at' => now(), 'created_at' => now(), 'updated_at' => now(),
         ]);
-        $this->actingAs($admin, 'office')->getJson('/api/office/businesses/'.$first)->assertOk()->assertJsonPath('shop_location', null);
+        $this->actingAs($admin, 'office')->getJson('/api/office/businesses/'.$first)->assertOk()->assertJsonPath('shop_location', null)
+            ->assertJsonPath('business_summary.published_product_count', 0);
         $response = $this->getJson('/api/office/businesses/'.$second)->assertOk()
             ->assertJsonPath('shop_location.longitude', 96.1234567)
             ->assertJsonStructure(['shop_location' => ['latitude', 'longitude', 'accuracy', 'captured_at']]);

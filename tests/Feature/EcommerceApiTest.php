@@ -1836,25 +1836,35 @@ class EcommerceApiTest extends TestCase
         $this->getJson($path())->assertOk()->assertJsonPath('items.0.flash_sale_conflict', null);
     }
 
-    public function test_bulk_product_deletion_preserves_history_and_rejects_reserved_or_invalid_rows_atomically(): void
+    public function test_bulk_product_deletion_skips_reserved_products_and_preserves_history(): void
     {
         $second = $this->postJson('/api/products', ['name' => 'Test tea', 'price' => 1000, 'stock' => 10])->assertOk()->json('id');
         [$orderId] = $this->order();
-        $this->postJson('/api/products/bulk-delete', ['ids' => [$second, $this->product['id']]])->assertStatus(409);
-        foreach ([$second, $this->product['id']] as $id) $this->assertDatabaseHas('products', ['id' => $id, 'is_active' => true]);
+        foreach (['pending', 'accepted', 'packing', 'ready_for_pickup'] as $state) {
+            if ($state !== 'pending') $this->transition($orderId, $state)->assertOk();
+            $ids = $state === 'pending' ? [$second, $this->product['id']] : [$this->product['id']];
+            $this->postJson('/api/products/bulk-delete', ['ids' => $ids])
+                ->assertOk()->assertJsonPath('deleted_count', $state === 'pending' ? 1 : 0)
+                ->assertJsonPath('deleted_ids', $state === 'pending' ? [$second] : [])
+                ->assertJsonPath('skipped_count', 1)->assertJsonPath('skipped_products.0.id', $this->product['id'])
+                ->assertJsonPath('skipped_products.0.name', $this->product['name'])
+                ->assertJsonPath('skipped_products.0.reason', 'Reserved by unfinished online orders. Complete or cancel those orders before deleting this product.');
+            $this->assertDatabaseHas('products', ['id' => $second, 'is_active' => false]);
+            $this->assertDatabaseHas('products', ['id' => $this->product['id'], 'is_active' => true]);
+        }
+        $third = $this->postJson('/api/products', ['name' => 'Still active', 'price' => 1000, 'stock' => 1])->assertOk()->json('id');
         $this->postJson('/api/products/bulk-delete', ['ids' => []])->assertUnprocessable();
-        $this->postJson('/api/products/bulk-delete', ['ids' => [$second, $second]])->assertUnprocessable();
-        $this->postJson('/api/products/bulk-delete', ['ids' => [$second, 2147483647]])->assertUnprocessable();
-        $this->assertDatabaseHas('products', ['id' => $second, 'is_active' => true]);
+        $this->postJson('/api/products/bulk-delete', ['ids' => [$third, $third]])->assertUnprocessable();
+        $this->postJson('/api/products/bulk-delete', ['ids' => [$third, 2147483647]])->assertUnprocessable();
+        $this->postJson('/api/products/bulk-delete', ['ids' => [$third, $second]])->assertUnprocessable();
+        $this->assertDatabaseHas('products', ['id' => $third, 'is_active' => true]);
         $this->transition($orderId, 'cancelled', ['reason' => 'Customer cancelled'])->assertOk();
-        $this->postJson('/api/products/bulk-delete', ['ids' => [$second, $this->product['id']]])->assertOk()->assertJsonPath('deleted_count', 2);
-        foreach ([$second, $this->product['id']] as $id) $this->assertDatabaseHas('products', ['id' => $id, 'is_active' => false]);
+        $this->postJson('/api/products/bulk-delete', ['ids' => [$third, $this->product['id']]])
+            ->assertOk()->assertJsonPath('deleted_count', 2)->assertJsonPath('skipped_count', 0)->assertJsonPath('skipped_products', []);
+        foreach ([$second, $third, $this->product['id']] as $id) $this->assertDatabaseHas('products', ['id' => $id, 'is_active' => false]);
         $this->getJson('/api/products?with_total=true')->assertOk()->assertJsonPath('total', 0);
         $this->getJson('/api/shop-admin/orders/'.$orderId)->assertOk()->assertJsonPath('items.0.name', $this->product['name']);
         $this->assertDatabaseHas('product_prices', ['product_id' => $this->product['id'], 'name' => 'Retail']);
-        $third = $this->postJson('/api/products', ['name' => 'Still active', 'price' => 1000, 'stock' => 1])->assertOk()->json('id');
-        $this->postJson('/api/products/bulk-delete', ['ids' => [$third, $second]])->assertUnprocessable();
-        $this->assertDatabaseHas('products', ['id' => $third, 'is_active' => true]);
     }
 
     public function test_bulk_product_deletion_requires_products_permission_and_is_tenant_scoped(): void
@@ -1871,6 +1881,17 @@ class EcommerceApiTest extends TestCase
         $this->postJson('/api/products/bulk-delete', ['ids' => [$other, $this->product['id']]])->assertUnprocessable();
         $this->assertDatabaseHas('products', ['id' => $other, 'is_active' => true]);
         $this->assertDatabaseHas('products', ['id' => $this->product['id'], 'is_active' => true]);
+    }
+
+    public function test_bulk_product_deletion_allows_completed_online_order_products(): void
+    {
+        [$orderId] = $this->order();
+        $this->pay($orderId);
+        foreach (['accepted', 'packing', 'ready_for_pickup', 'completed'] as $state) $this->transition($orderId, $state)->assertOk();
+        $this->postJson('/api/products/bulk-delete', ['ids' => [$this->product['id']]])
+            ->assertOk()->assertJsonPath('deleted_ids', [$this->product['id']])->assertJsonPath('skipped_count', 0);
+        $this->assertDatabaseHas('products', ['id' => $this->product['id'], 'is_active' => false]);
+        $this->getJson('/api/shop-admin/orders/'.$orderId)->assertOk()->assertJsonPath('items.0.name', $this->product['name']);
     }
 
     public function test_bulk_promotion_deletion_is_atomic_and_preserves_order_history(): void
