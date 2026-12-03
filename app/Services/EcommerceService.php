@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Tenancy\TenantContext;
+use App\Exceptions\CheckoutQuoteException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -104,15 +105,15 @@ class EcommerceService
 
     public function quote(object $store, array $data, bool $lock = false): array
     {
-        abort_unless($store->accepting_orders, 409, 'This shop is not accepting orders.');
-        abort_if(app(ShopOperatingHours::class)->temporarilyClosed($store), 409, 'This shop is temporarily closed. Please order after it reopens.');
+        CheckoutQuoteException::require((bool) $store->accepting_orders, 'shop_closed', 409, 'This shop is not accepting orders.');
+        CheckoutQuoteException::require(! app(ShopOperatingHours::class)->temporarilyClosed($store), 'shop_closed', 409, 'This shop is temporarily closed. Please order after it reopens.');
         if (($data['origin'] ?? 'storefront') === 'marketplace') {
-            abort_unless($store->marketplace_enabled && ! $store->marketplace_suspended, 409, 'This shop is no longer available in the marketplace.');
+            CheckoutQuoteException::require($store->marketplace_enabled && ! $store->marketplace_suspended, 'shop_closed', 409, 'This shop is no longer available in the marketplace.');
         }
         $ids = array_column($data['items'], 'product_id');
         $query = $this->catalogQuery($store)->whereIn('p.id', $ids)->orderBy('p.id');
         $products = ($lock ? $query->lockForUpdate() : $query)->get()->keyBy('id');
-        abort_unless($products->count() === count($ids), 422, 'One or more items are unavailable or belong to another shop.');
+        CheckoutQuoteException::require($products->count() === count($ids), 'items_unavailable', 422, 'One or more items are unavailable or belong to another shop.');
         $items = []; $promotions = [];
         foreach ($data['items'] as $item) {
             $p = $products[$item['product_id']];
@@ -120,10 +121,10 @@ class EcommerceService
             $qty = $this->milli($item['quantity']);
             $factor = $this->milli($view['conversion_factor']);
             if ($view['flash_sale'] && $view['flash_sale']['remaining_quantity'] !== null) {
-                abort_if($qty > $this->milli($view['flash_sale']['remaining_quantity']), 409, "The flash sale for {$p->name} has only {$view['flash_sale']['remaining_quantity']} units remaining. Reduce the quantity and review again.");
+                CheckoutQuoteException::require($qty <= $this->milli($view['flash_sale']['remaining_quantity']), 'stock_changed', 409, "The flash sale for {$p->name} has only {$view['flash_sale']['remaining_quantity']} units remaining. Reduce the quantity and review again.");
             }
-            abort_if($qty > $this->milli($view['available_quantity']), 409, "Not enough available stock for {$p->name}.");
-            abort_if(($qty * $factor) % 1000 !== 0, 422, 'Quantity cannot be represented in the product base unit.');
+            CheckoutQuoteException::require($qty <= $this->milli($view['available_quantity']), 'stock_changed', 409, "Not enough available stock for {$p->name}.");
+            CheckoutQuoteException::require(($qty * $factor) % 1000 === 0, 'quantity_changed', 422, 'Quantity cannot be represented in the product base unit.');
             $items[] = [
                 'product_id' => $p->id, 'name' => $p->name, 'unit_name' => $view['unit_name'],
                 'price_type' => $store->price_type, 'conversion_factor' => $view['conversion_factor'],
@@ -144,15 +145,20 @@ class EcommerceService
                 $instructions = 'Customer pays the delivery service directly.';
             } else {
                 $zone = collect(json_decode($store->delivery_zones, true))->firstWhere('id', $data['delivery_zone_id'] ?? '');
-                abort_unless($zone, 422, 'Choose a supported delivery zone.');
+                CheckoutQuoteException::require((bool) $zone, 'fulfillment_changed', 422, 'Choose a supported delivery zone.');
                 $fee = (int) $zone['fee'];
                 $instructions = $zone['name'];
             }
         }
         $method = collect(json_decode($store->payment_methods, true))->firstWhere('id', $data['payment_method_id']);
-        abort_unless($method && ShopPaymentMethods::available($method), 422, 'Choose an active supported payment method.');
+        CheckoutQuoteException::require($method && ShopPaymentMethods::available($method), 'payment_changed', 422, 'Choose an active supported payment method.');
         $subtotal = array_sum(array_column($items, 'line_total'));
-        $coupon = app(ShopPromotions::class)->coupon((int) $store->business_id, $data['coupon_code'] ?? null, $subtotal);
+        try {
+            $coupon = app(ShopPromotions::class)->coupon((int) $store->business_id, $data['coupon_code'] ?? null, $subtotal);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $error) {
+            if ($error->getStatusCode() !== 422) throw $error;
+            throw new CheckoutQuoteException('coupon_changed', 422, $error->getMessage());
+        }
         $discount = $coupon['discount'] ?? 0;
         if ($coupon) $promotions[] = $coupon;
         $cumulative = 0; $allocated = 0;
@@ -186,7 +192,7 @@ class EcommerceService
             abort_unless($store->storefront_enabled && $this->eligible($store->business_id), 404, 'Shop unavailable.');
             abort_if(ShopCustomerAccess::blocked((int) $store->business_id, $data['phone'], $platformCustomerId ? 'account:'.$platformCustomerId : null), 403, 'This shop is not accepting new orders from this customer.');
             $quote = $this->quote($store, $data, true);
-            abort_unless(hash_equals($quote['quote_hash'], $data['quote_hash']), 409, 'Prices or fulfillment details changed. Review a new quote before placing your order.');
+            CheckoutQuoteException::require(hash_equals($quote['quote_hash'], $data['quote_hash']), 'quote_changed', 409, 'Prices or fulfillment details changed. Review a new quote before placing your order.');
             $reference = 'O-'.strtoupper(Str::random(16));
             $credential = $this->credential($reference, $data['idempotency_key']);
             $id = DB::table('ecommerce_orders')->insertGetId([

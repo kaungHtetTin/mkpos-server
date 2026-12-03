@@ -1130,6 +1130,46 @@ class EcommerceApiTest extends TestCase
         $this->postJson($this->path('/quote'), array_replace($data, ['items' => [['product_id' => $this->product['id'], 'quantity' => 1], ['product_id' => $this->product['id'], 'quantity' => 1]]]))->assertUnprocessable();
     }
 
+    public function test_quote_review_rejection_confirms_rollback_and_allows_an_explicit_fresh_quote(): void
+    {
+        $data = $this->input();
+        $old = $this->postJson($this->path('/quote'), $data)->assertOk()->json();
+        DB::table('product_prices')->where('product_id', $this->product['id'])->update(['price' => 2000]);
+        $this->postJson($this->path('/checkout'), $data + ['quote_hash' => $old['quote_hash']])
+            ->assertStatus(409)->assertJsonPath('code', 'checkout_review_required')
+            ->assertJsonPath('reason', 'quote_changed')->assertJsonPath('order_placed', false);
+        $this->assertSame(0, DB::table('ecommerce_orders')->where('business_id', $this->owner['business']['id'])->count());
+        $this->assertSame(0, DB::table('ecommerce_stock_reservations')->where('business_id', $this->owner['business']['id'])->count());
+        $fresh = $this->postJson($this->path('/quote'), $data)->assertOk()->json();
+        $this->assertNotSame($old['quote_hash'], $fresh['quote_hash']);
+        $this->postJson($this->path('/checkout'), $data + ['quote_hash' => $fresh['quote_hash']])->assertOk();
+        $this->assertSame(1, DB::table('ecommerce_orders')->where('business_id', $this->owner['business']['id'])->count());
+    }
+
+    public function test_quote_review_reasons_do_not_classify_committed_retry_conflicts_as_unplaced(): void
+    {
+        $scenarios = [
+            ['stock_changed', ['items' => [['product_id' => $this->product['id'], 'quantity' => 20]]], 409],
+            ['items_unavailable', ['items' => [['product_id' => 999999999, 'quantity' => 1]]], 422],
+            ['payment_changed', ['payment_method_id' => 'removed-method'], 422],
+            ['fulfillment_changed', ['fulfillment' => 'delivery', 'delivery_zone_id' => 'removed-zone', 'address' => 'Recipient address'], 422],
+            ['coupon_changed', ['coupon_code' => 'NOT-A-COUPON'], 422],
+        ];
+        foreach ($scenarios as [$reason, $changes, $status]) {
+            $input = $this->input($changes);
+            $this->postJson($this->path('/quote'), $input)->assertStatus($status)
+                ->assertJsonPath('code', 'quote_review_required')->assertJsonPath('reason', $reason)->assertJsonMissingPath('order_placed');
+            $this->postJson($this->path('/checkout'), $input + ['quote_hash' => str_repeat('a', 64)])->assertStatus($status)
+                ->assertJsonPath('code', 'checkout_review_required')->assertJsonPath('reason', $reason)->assertJsonPath('order_placed', false);
+        }
+        $this->assertSame(0, DB::table('ecommerce_orders')->where('business_id', $this->owner['business']['id'])->count());
+        [, $placed, $original] = $this->order();
+        $this->postJson($this->path('/checkout'), array_replace($original, ['phone' => 'changed']))
+            ->assertStatus(409)->assertJsonMissingPath('order_placed')->assertJsonMissingPath('code');
+        $this->postJson($this->path('/checkout'), $original)->assertOk()->assertJsonPath('reference', $placed['reference']);
+        $this->assertSame(1, DB::table('ecommerce_orders')->where('business_id', $this->owner['business']['id'])->count());
+    }
+
     public function test_reservations_protect_pos_sales_stock_edits_archival_and_offline_sync(): void
     {
         $this->order(['items' => [['product_id' => $this->product['id'], 'quantity' => 8]]]);

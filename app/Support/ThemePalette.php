@@ -13,7 +13,8 @@ class ThemePalette
     {
         $rgb = [];
         foreach ([1, 3, 5] as $offset) {
-            $rgb[] = (int) round(hexdec(substr($a, $offset, 2)) * (1 - $amount) + hexdec(substr($b, $offset, 2)) * $amount);
+            // Match the canonical JavaScript mixer at floating-point half steps.
+            $rgb[] = (int) round(hexdec(substr($a, $offset, 2)) * (1 - $amount) + hexdec(substr($b, $offset, 2)) * $amount + 1e-9);
         }
 
         return sprintf('#%02x%02x%02x', ...$rgb);
