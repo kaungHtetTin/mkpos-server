@@ -158,6 +158,9 @@ class AiAssistantController extends Controller
         $user = $this->actor($request);
         app(WyneWyneQueue::class)->requireReady();
         $data = $request->validate(['client_id' => 'required|uuid', 'body' => 'nullable|string|max:4000', 'language' => 'sometimes|in:en,my', 'app' => 'sometimes|in:business_web,business_mobile,windows', 'csv' => 'sometimes|file|max:5120|prohibits:image', 'image' => 'sometimes|file|image|mimes:jpg,jpeg,png,webp|max:5120|dimensions:max_width=8192,max_height=8192|prohibits:csv', 'price_types' => 'nullable|string|max:1000']);
+        if ($request->input('client_variant') === 'mkpos_plus') {
+            $data['app'] = 'mkpos_plus_mobile';
+        }
         $body = trim($data['body'] ?? '');
         $file = $request->file('csv');
         $image = $request->file('image');

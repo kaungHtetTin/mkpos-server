@@ -56,9 +56,14 @@ class MkposAssistant implements Agent, Conversational, HasProviderOptions, HasTo
     {
         $access = app(AiAssistantAccess::class)->context($this->actor);
 
-        return $this->skillSession()->instructions(['language' => $this->language,
+        $instructions = $this->skillSession()->instructions(['language' => $this->language,
             'session' => 'Current server-authenticated session: '.$access['role'].'. Server access facts: '.json_encode($access, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
             'access_facts' => json_encode($access, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]);
+        if ($this->app === 'mkpos_plus_mobile') {
+            $instructions .= "\nFor MKPOS Plus, subscription and AI credit access is read-only. Never direct users to purchase, renew, top up or pay for digital services. Never provide payment links, payment accounts or billing requests for these services. You may explain current entitlement and historical activity. Normal merchant sales of physical products are separate.";
+        }
+
+        return $instructions;
     }
 
     public function messages(): iterable
@@ -77,7 +82,7 @@ class MkposAssistant implements Agent, Conversational, HasProviderOptions, HasTo
                 $tools[] = new ErrorSupportTool($this, $name);
             }
             $tools[] = new MySubscription($this);
-            if (app(AiBillingRequests::class)->ready()) {
+            if ($this->app !== 'mkpos_plus_mobile' && app(AiBillingRequests::class)->ready()) {
                 $tools[] = new PrepareBillingRequest($this);
             }
             foreach (app(AiBusinessReader::class)->availableTools() as $name) {

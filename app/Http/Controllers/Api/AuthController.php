@@ -195,6 +195,7 @@ class AuthController extends Controller
         return [
             'user' => $user->only(['id', 'name', 'email', 'role']),
             'permissions' => $access->permissions($user),
+            'action_permissions' => $access->actionPermissions($user),
             'role_name' => $access->roleName($user),
             'storage_timezone' => config('app.timezone'),
             'business' => $business->only(['id', 'name', 'slug', 'status', 'timezone', 'currency']),

@@ -85,6 +85,8 @@ Route::prefix('ecommerce')->middleware(['throttle:shop-public', EcommercePublicR
         Route::put('/profile', [CustomerAccountController::class, 'profile']);
         Route::post('/profile/avatar', [CustomerAccountController::class, 'updateAvatar'])->middleware('throttle:120,1');
         Route::delete('/profile/avatar', [CustomerAccountController::class, 'deleteAvatar']);
+        Route::post('/account-deletion/code', [\App\Http\Controllers\Api\AccountDeletionController::class, 'code'])->middleware('throttle:5,1,delete-code');
+        Route::post('/account-deletion/confirm', [\App\Http\Controllers\Api\AccountDeletionController::class, 'confirm'])->middleware('throttle:10,1,delete-confirm')->name('customer.delete.confirm');
         Route::post('/logout', [CustomerAccountController::class, 'logout']);
         Route::get('/orders', [CustomerAccountController::class, 'orders']);
         Route::get('/orders/{reference}', [CustomerAccountController::class, 'order']);
@@ -176,6 +178,8 @@ Route::prefix('shop-admin')->middleware(['auth:sanctum', 'business', RequireShop
         Route::post('/order-notifications/auth', [OrderNotificationController::class, 'auth']);
         Route::get('/order-notifications', [OrderNotificationController::class, 'index']);
         Route::get('/reviews', [ReviewController::class, 'adminIndex']);
+        Route::post('/reviews/{id}/report', [\App\Http\Controllers\Api\MobileSafetyController::class, 'review'])->whereNumber('id')->middleware('throttle:20,1');
+        Route::post('/chat/{uuid}/messages/{id}/report', [\App\Http\Controllers\Api\MobileSafetyController::class, 'chat'])->whereUuid('uuid')->whereNumber('id')->middleware('throttle:20,1');
         Route::get('/reviews/{id}', [ReviewController::class, 'adminShow'])->whereNumber('id');
         Route::get('/reviews/{id}/photo', [ReviewController::class, 'adminPhoto'])->whereNumber('id');
         Route::put('/reviews/{id}/reply', [ReviewController::class, 'reply'])->middleware('module:ecommerce_process')->whereNumber('id');

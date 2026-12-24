@@ -47,7 +47,19 @@ class ScopedRateLimitTest extends TestCase
                 if (! str_starts_with($middleware, 'throttle:')) continue;
                 $name = substr($middleware, strlen('throttle:'));
                 if (is_numeric(explode(',', $name)[0])) {
-                    $expected = in_array('GET', $route->methods(), true) || in_array($route->getName(), ['telegram.customer-service', 'sales-telegram.webhook'], true) ? '600,1' : '120,1';
+                    // Sensitive account actions and safety reports have tighter
+                    // per-actor limits than ordinary writes.
+                    $expected = match ($route->uri()) {
+                        'api/ecommerce/customer/account-deletion/code', 'api/auth/account-deletion/code' => '5,1,delete-code',
+                        'api/ecommerce/customer/account-deletion/confirm', 'api/auth/account-deletion/confirm' => '10,1,delete-confirm',
+                        'api/auth/deletion-request' => '5,1',
+                        'api/shop-admin/chat/{uuid}/messages/{id}/report',
+                        'api/shop-admin/reviews/{id}/report',
+                        'api/ai-assistant/conversations/{conversation}/messages/{message}/report' => '20,1',
+                        default => in_array('GET', $route->methods(), true)
+                            || in_array($route->getName(), ['telegram.customer-service', 'sales-telegram.webhook'], true)
+                            ? '600,1' : '120,1',
+                    };
                     $this->assertSame($expected, $name, $route->uri());
                 } else {
                     $limiter = \Illuminate\Support\Facades\RateLimiter::limiter($name);

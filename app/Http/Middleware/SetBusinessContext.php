@@ -41,7 +41,7 @@ class SetBusinessContext
         $this->context->set($businessId);
         try {
             $response = $next($request);
-            if ($response->getStatusCode() < 400) app(\App\Services\UserActivity::class)->record('business', $user->id);
+            if ($response->getStatusCode() < 400 && ! $request->routeIs('account.delete.confirm')) app(\App\Services\UserActivity::class)->record('business', $user->id);
             return $response;
         } finally {
             $this->context->clear();

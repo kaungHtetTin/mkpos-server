@@ -77,6 +77,9 @@ Route::get('/branding/realtime/config', [\App\Http\Controllers\ResourceRealtimeC
 Route::get('/branding/realtime/auth', [\App\Http\Controllers\ResourceRealtimeController::class, 'auth'])->middleware('throttle:600,1');
 
 Route::middleware(['auth:sanctum', VerifyPasswordReset::class, 'business'])->group(function () {
+    Route::post('/auth/account-deletion/code', [\App\Http\Controllers\Api\AccountDeletionController::class, 'code'])->middleware('throttle:5,1,delete-code');
+    Route::post('/auth/account-deletion/confirm', [\App\Http\Controllers\Api\AccountDeletionController::class, 'confirm'])->middleware('throttle:10,1,delete-confirm')->name('account.delete.confirm');
+    Route::post('/auth/deletion-request', [\App\Http\Controllers\Api\MobileSafetyController::class, 'deletion'])->middleware('throttle:5,1');
     Route::get('/realtime/resources/config', [\App\Http\Controllers\ResourceRealtimeController::class, 'config']);
     Route::post('/realtime/resources/auth', [\App\Http\Controllers\ResourceRealtimeController::class, 'auth'])->middleware('throttle:120,1');
     Route::prefix('ai-assistant')->middleware('throttle:ai-chat')->group(function () {
@@ -84,6 +87,7 @@ Route::middleware(['auth:sanctum', VerifyPasswordReset::class, 'business'])->gro
         Route::get('/product-template', [AiAssistantController::class, 'template']);
         Route::get('/conversations', [AiAssistantController::class, 'index']);
         Route::post('/conversations', [AiAssistantController::class, 'store']);
+        Route::post('/conversations/{conversation}/messages/{message}/report', [\App\Http\Controllers\Api\MobileSafetyController::class, 'assistant'])->whereUuid('conversation')->whereNumber('message')->middleware('throttle:20,1');
         Route::get('/conversations/{conversation}/messages', [AiAssistantController::class, 'messages'])->whereUuid('conversation');
         Route::get('/conversations/{conversation}/messages/{message}/image', [AiAssistantController::class, 'image'])->whereUuid('conversation')->whereNumber('message');
         Route::get('/conversations/{conversation}/messages/{clientId}/delivery', [AiAssistantController::class, 'delivery'])->whereUuid('conversation')->whereUuid('clientId');
@@ -126,6 +130,7 @@ Route::middleware(['auth:sanctum', VerifyPasswordReset::class, 'business'])->gro
             ],
         ),
         'permissions' => app(AccessService::class)->permissions(request()->user('web')),
+        'action_permissions' => app(AccessService::class)->actionPermissions(request()->user('web')),
         'language' => DB::table('settings')->where('key', 'language')->value('value') ?: 'en',
     ]));
     Route::get('/subscription', [SubscriptionController::class, 'status']);
@@ -414,6 +419,8 @@ Route::middleware(['office.auth', AuditOfficeAction::class])->prefix('office')->
     Route::get('/subscription-calendar/day', [\App\Http\Controllers\Office\SubscriptionCalendarController::class, 'day']);
     Route::delete('/businesses', [BusinessSubscriptionController::class, 'destroyBusinesses'])->middleware('throttle:120,1');
     Route::get('/businesses/{businessId}', [BusinessSubscriptionController::class, 'show']);
+    Route::get('/businesses/{businessId}/shop-activity', \App\Http\Controllers\Office\BusinessShopActivityController::class)->whereNumber('businessId');
+    Route::get('/businesses/{businessId}/products', \App\Http\Controllers\Office\BusinessProductController::class)->whereNumber('businessId');
     Route::put('/businesses/{businessId}/storefront', \App\Http\Controllers\Office\BusinessStorefrontController::class)->whereNumber('businessId')->middleware('throttle:120,1');
     Route::put('/businesses/{businessId}/owner-password', [BusinessSubscriptionController::class, 'resetOwnerPassword'])->middleware('throttle:120,1');
     Route::get('/subscription-requests', [BusinessSubscriptionController::class, 'requests']);

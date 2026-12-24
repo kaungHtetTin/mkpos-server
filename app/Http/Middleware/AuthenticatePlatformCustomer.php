@@ -17,7 +17,7 @@ class AuthenticatePlatformCustomer implements \Illuminate\Contracts\Auth\Middlew
         // Never populate the staff guard or business tenant context.
         $request->attributes->set('platform_customer', $customer);
         $response = $next($request);
-        if ($response->getStatusCode() < 400) app(\App\Services\UserActivity::class)->record('customers', $customer->id);
+        if ($response->getStatusCode() < 400 && ! $request->routeIs('customer.delete.confirm')) app(\App\Services\UserActivity::class)->record('customers', $customer->id);
         return $response;
     }
 }

@@ -16,9 +16,27 @@ class OfficeBusinessDeletion
         $ids = array_values(array_unique(array_map('intval', $ids)));
         sort($ids);
 
-        $screenshotPaths = DB::transaction(function () use ($ids) {
+        $screenshots = $this->deleteRecords($ids, false);
+        return $this->cleanup($ids, $screenshots);
+    }
+
+    /** Called inside the verified owner's transaction. Order snapshots are
+     * removed with the business, never replaced by an incomplete POS backup. */
+    public function deleteForOwner(User $owner): void
+    {
+        abort_unless($owner->role === 'owner' && DB::transactionLevel() > 0, 403);
+        $ids = [(int) $owner->business_id];
+        $screenshots = $this->deleteRecords($ids, true);
+        DB::afterCommit(fn () => $this->cleanup($ids, $screenshots));
+    }
+
+    private function deleteRecords(array $ids, bool $permanent): array
+    {
+        return DB::transaction(function () use ($ids, $permanent) {
             DB::table('storefront_settings')->whereIn('business_id', $ids)->orderBy('id')->lockForUpdate()->get();
-            foreach ($ids as $businessId) app(EcommerceInventory::class)->assertMaintenanceAllowed((int) $businessId);
+            if (! $permanent) {
+                foreach ($ids as $businessId) app(EcommerceInventory::class)->assertMaintenanceAllowed((int) $businessId);
+            }
             $found = DB::table('businesses')->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->pluck('id')
                 ->map(fn ($id) => (int) $id)->all();
             abort_if($found !== $ids, 404, 'One or more businesses were not found. Refresh the list and try again.');
@@ -47,11 +65,16 @@ class OfficeBusinessDeletion
 
             return $screenshots;
         });
+    }
 
+    private function cleanup(array $ids, array $screenshotPaths): array
+    {
         $disk = Storage::disk('local');
         $failedPaths = [];
         foreach ($ids as $id) {
-            foreach (["product-photos/{$id}", "business-logos/{$id}", "sales-ai-payment-proofs/{$id}", "sales-ai-action-proofs/{$id}"] as $directory) {
+            foreach (["product-photos/{$id}", "business-logos/{$id}", "sales-ai-payment-proofs/{$id}", "sales-ai-action-proofs/{$id}",
+                "ai-chat-images/{$id}", "error-report-images/{$id}", "shop-covers/{$id}",
+                "shop-chat-images/{$id}", "shop-return-photos/{$id}", "ecommerce-proofs/{$id}"] as $directory) {
                 try {
                     if ($disk->directoryExists($directory) && ! $disk->deleteDirectory($directory)) {
                         $failedPaths[] = $directory;
@@ -64,7 +87,7 @@ class OfficeBusinessDeletion
         }
 
         $paths = array_values(array_unique(array_filter($screenshotPaths, fn ($path) =>
-            is_string($path) && str_starts_with($path, 'subscription-payment-screenshots/')
+            is_string($path) && preg_match('#^subscription-payment-screenshots/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9]+)?$#D', $path)
         )));
         try {
             foreach ($disk->files('business-backups/safety') as $path) {

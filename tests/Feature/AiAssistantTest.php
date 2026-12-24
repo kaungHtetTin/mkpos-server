@@ -129,6 +129,58 @@ class AiAssistantTest extends TestCase
         $this->assertSame('skill_unavailable', json_decode($tool->handle(new Request(['topic' => 'management'])), true)['error']);
     }
 
+
+    public function test_plus_reports_only_own_assistant_replies_and_queues_deletion_without_deleting(): void
+    {
+        $thread = $this->conversation();
+        $reply = DB::table('ai_messages')->insertGetId(['conversation_id' => $thread, 'role' => 'assistant', 'body' => 'Example answer']);
+        $prompt = DB::table('ai_messages')->insertGetId(['conversation_id' => $thread, 'role' => 'user', 'body' => 'Private prompt']);
+        $base = "/api/ai-assistant/conversations/$thread/messages";
+        $this->postJson("$base/$prompt/report")->assertNotFound();
+        $this->postJson("$base/$reply/report", ['business_id' => 2])->assertOk();
+        $this->postJson("$base/$reply/report")->assertOk();
+        $this->assertSame('Example answer', DB::table('error_reports')->sole()->description);
+        DB::table('ai_conversations')->where('id', $thread)->update(['business_id' => 2]);
+        $this->postJson("$base/$reply/report")->assertNotFound();
+        $this->postJson('/api/auth/deletion-request', ['user_id' => 9191])->assertOk();
+        $this->postJson('/api/auth/deletion-request')->assertOk();
+        $this->assertSame(2, DB::table('error_reports')->where('business_id', 1)->where('user_id', $this->owner->id)->count());
+        $this->assertTrue((bool) $this->owner->fresh()->is_active);
+    }
+
+
+    public function test_plus_moderation_is_business_scoped_and_uses_the_support_queue(): void
+    {
+        config(['mkpos.enabled_modules' => ['shop', 'ecommerce_orders']]);
+        Schema::create('shop_owner_locations', fn (Blueprint $t) => $t->integer('business_id'));
+        Schema::create('shop_chat_threads', function (Blueprint $t) {
+            $t->id();
+            $t->integer('business_id');
+            $t->uuid('uuid');
+        });
+        Schema::create('shop_chat_messages', function (Blueprint $t) {
+            $t->id();
+            $t->integer('thread_id');
+            $t->string('sender');
+            $t->text('body');
+        });
+        Schema::create('shop_reviews', function (Blueprint $t) {
+            $t->id();
+            $t->integer('business_id');
+            $t->text('comment');
+        });
+        DB::table('shop_owner_locations')->insert(['business_id' => 1]);
+        foreach ([1, 2] as $id) {
+            $uuid = (string) Str::uuid();
+            DB::table('shop_chat_threads')->insert(['id' => $id, 'business_id' => $id, 'uuid' => $uuid]);
+            DB::table('shop_chat_messages')->insert(['id' => $id, 'thread_id' => $id, 'sender' => 'customer', 'body' => 'Example']);
+            DB::table('shop_reviews')->insert(['id' => $id, 'business_id' => $id, 'comment' => 'Example']);
+            $this->postJson("/api/shop-admin/chat/$uuid/messages/$id/report")->assertStatus($id === 1 ? 200 : 404);
+            $this->postJson("/api/shop-admin/reviews/$id/report")->assertStatus($id === 1 ? 200 : 404);
+        }
+        $this->assertSame(2, DB::table('error_reports')->count());
+    }
+
     private function conversation(): string
     {
         $id = (string) Str::uuid();

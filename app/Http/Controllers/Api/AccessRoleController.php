@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AccessRole;
 use App\Services\AccessService;
+use App\Services\PermissionCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -25,14 +26,17 @@ class AccessRoleController extends Controller
         return [
             'modules' => collect(AccessService::ASSIGNABLE_MODULES)
                 ->map(fn ($label, $id) => ['id' => $id, 'label' => $label])->values()->all(),
-            'items' => $query->get()->all(),
+            'permission_catalog' => PermissionCatalog::catalog(),
+            'items' => $query->get()->map(function ($role) { $role->permissions = PermissionCatalog::expand($role->permissions ?? []); return $role; })->all(),
         ] + ($request->boolean('with_total') ? ['total' => $total] : []);
     }
 
     public function show(Request $request, int $id): array
     {
-        return AccessRole::where('business_id', (int) $request->user('web')->business_id)
-            ->withCount(['staff' => fn ($query) => $query->where('role', 'staff')])->findOrFail($id)->toArray();
+        $role = AccessRole::where('business_id', (int) $request->user('web')->business_id)
+            ->withCount(['staff' => fn ($query) => $query->where('role', 'staff')])->findOrFail($id);
+        $role->permissions = PermissionCatalog::expand($role->permissions ?? []);
+        return $role->toArray();
     }
 
     public function store(Request $request)
@@ -82,7 +86,7 @@ class AccessRoleController extends Controller
                 Rule::unique('access_roles', 'name')->where('business_id', $businessId)->ignore($ignoreId),
             ],
             'permissions' => ['required', 'array', 'min:1'],
-            'permissions.*' => ['required', 'string', Rule::in(array_keys(AccessService::ASSIGNABLE_MODULES))],
+            'permissions.*' => ['required', 'string', Rule::in([...array_keys(AccessService::ASSIGNABLE_MODULES), ...PermissionCatalog::all()])],
         ]);
     }
 }
