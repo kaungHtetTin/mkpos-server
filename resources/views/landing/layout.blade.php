@@ -113,7 +113,7 @@
             <nav aria-label="Footer navigation">
                 <div><strong>Product</strong><a href="{{ route('landing') }}#how-it-works">How it works</a><a href="{{ route('landing') }}#features">Features</a>
                 <a href="{{ route('landing') }}#office">Office</a><a href="{{ route('landing') }}#platforms">Downloads</a><a href="{{ route('plans.index') }}">Pricing</a></div>
-                <div><strong>Resources</strong><a href="{{ route('documentation.index') }}">Documentation</a><a href="{{ route('tutorials.index') }}">Tutorials</a><a href="{{ route('landing') }}#security">Security</a></div>
+                <div><strong>Resources</strong><a href="{{ route('documentation.index') }}">Documentation</a><a href="{{ route('tutorials.index') }}">Tutorials</a><a href="{{ route('landing') }}#security">Security</a><a href="{{ asset('mkpos-plus/index.html') }}">Legal &amp; policies</a><a href="{{ asset('mkpos-plus/terms-of-service.html') }}">Terms of Service</a><a href="{{ asset('mkpos-plus/privacy-policy.html') }}">Privacy Policy</a><a href="{{ asset('mkpos-plus/account-deletion.html') }}">Delete account</a></div>
                 <div><strong>Access</strong><a href="{{ \App\Support\ClientApps::webUrl('signup') }}">Start free trial</a><a href="{{ \App\Support\ClientApps::webUrl('login') }}">Business sign in</a></div>
                 @if($contacts['phone_numbers'] || $contacts['viber_numbers'] || $contacts['telegram_url'] || $contacts['email'] || $contacts['community_url'])
                     <div><strong>Contact & community</strong>

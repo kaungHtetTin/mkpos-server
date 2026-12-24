@@ -11,6 +11,23 @@ class LandingPageTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_public_policies_are_linked_and_readable_without_signing_in(): void
+    {
+        $landing = $this->get('/')->assertOk();
+        foreach (['index', 'terms-of-service', 'privacy-policy', 'account-deletion'] as $page) {
+            $landing->assertSee(asset("mkpos-plus/{$page}.html"), false);
+        }
+        $index = file_get_contents(public_path('mkpos-plus/index.html'));
+        foreach (['terms-of-service', 'privacy-policy', 'subscription-refunds', 'data-retention',
+            'account-deletion', 'acceptable-use', 'ai-usage', 'online-shop', 'cookies'] as $page) {
+            $this->assertStringContainsString('href="'.$page.'.html"', $index);
+            $html = file_get_contents(public_path("mkpos-plus/{$page}.html"));
+            $this->assertStringContainsString('<html lang="en">', $html);
+            $this->assertStringContainsString('mailto:shweyamin3454691@gmail.com', $html);
+            $this->assertStringContainsString('href="index.html"', $html);
+        }
+    }
+
     public function test_office_features_and_administrator_guide_are_public(): void
     {
         $this->get('/')->assertOk()
