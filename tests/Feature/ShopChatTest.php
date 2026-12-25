@@ -143,6 +143,8 @@ class ShopChatTest extends TestCase
         $data = ['client_id' => (string) Str::uuid(), 'product_id' => $productId];
         $messageId = $this->postJson('/api/shop-admin/chat/'.$uuid.'/messages', $data)->assertOk()
             ->assertJsonPath('message.product.name', 'Chat rice')->assertJsonPath('message.product.price', 1500)
+            ->assertJsonPath('message.product.in_stock_when_shared', true)
+            ->assertJsonMissingPath('message.product.available_quantity')
             ->assertJsonPath('message.product.store_slug', $this->slug)->json('message.id');
         $this->postJson('/api/shop-admin/chat/'.$uuid.'/messages', $data)->assertOk()->assertJsonPath('message.id', $messageId);
         $this->postJson('/api/shop-admin/chat/'.$uuid.'/messages', $data + ['body' => 'Changed'])->assertStatus(409);

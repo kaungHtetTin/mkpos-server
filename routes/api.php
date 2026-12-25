@@ -183,9 +183,9 @@ Route::middleware(['auth:sanctum', VerifyPasswordReset::class, 'business'])->gro
         });
 
         Route::get('/customers', [CustomerController::class, 'index'])->middleware('module:customers,sell,transactions');
-        Route::post('/customers', [CustomerController::class, 'store'])->middleware('module:customers,sell');
+        Route::post('/customers', [CustomerController::class, 'store'])->middleware('module:customers,sell')->middleware(\App\Http\Middleware\RecordOperation::class);
         Route::middleware('module:customers')->group(function () {
-            Route::put('/customers/{id}', [CustomerController::class, 'update']);
+            Route::put('/customers/{id}', [CustomerController::class, 'update'])->middleware(\App\Http\Middleware\RecordOperation::class);
             Route::delete('/customers/{id}', [CustomerController::class, 'destroy']);
         });
         Route::middleware('module:customers,transactions')->group(function () {
@@ -193,34 +193,35 @@ Route::middleware(['auth:sanctum', VerifyPasswordReset::class, 'business'])->gro
             Route::get('/customers/{id}/statement', [CustomerController::class, 'statement']);
             Route::get('/customers/{id}/sales', [CustomerController::class, 'sales']);
             Route::get('/customers/{id}/payments', [CustomerController::class, 'payments']);
-            Route::post('/customers/{id}/payments', [CustomerController::class, 'storePayment']);
+            Route::post('/customers/{id}/payments', [CustomerController::class, 'storePayment'])->middleware(\App\Http\Middleware\RecordOperation::class);
             Route::get('/customer-payments', [CustomerController::class, 'allPayments']);
             Route::get('/customer-payments/{id}', [CustomerController::class, 'showPayment']);
-            Route::put('/customer-payments/{id}', [CustomerController::class, 'updatePayment']);
+            Route::put('/customer-payments/{id}', [CustomerController::class, 'updatePayment'])->middleware(\App\Http\Middleware\RecordOperation::class);
             Route::delete('/customer-payments/{id}', [CustomerController::class, 'destroyPayment']);
         });
 
         Route::get('/suppliers', [SupplierController::class, 'index'])->middleware('module:suppliers,purchases,transactions');
         Route::middleware('module:suppliers')->group(function () {
-            Route::post('/suppliers', [SupplierController::class, 'store']);
+            Route::post('/suppliers', [SupplierController::class, 'store'])->middleware(\App\Http\Middleware\RecordOperation::class);
             Route::get('/suppliers/{id}', [SupplierController::class, 'show']);
             Route::get('/suppliers/{id}/statement', [SupplierController::class, 'statement']);
-            Route::post('/suppliers/{id}/payments', [SupplierController::class, 'storePayment']);
-            Route::put('/suppliers/{id}', [SupplierController::class, 'update']);
+            Route::post('/suppliers/{id}/payments', [SupplierController::class, 'storePayment'])->middleware(\App\Http\Middleware\RecordOperation::class);
+            Route::put('/suppliers/{id}', [SupplierController::class, 'update'])->middleware(\App\Http\Middleware\RecordOperation::class);
             Route::delete('/suppliers/{id}', [SupplierController::class, 'destroy']);
         });
         Route::middleware('module:suppliers,transactions')->group(function () {
             Route::get('/supplier-payments', [SupplierController::class, 'allPayments']);
             Route::get('/supplier-payments/{id}', [SupplierController::class, 'showPayment']);
-            Route::put('/supplier-payments/{id}', [SupplierController::class, 'updatePayment']);
+            Route::put('/supplier-payments/{id}', [SupplierController::class, 'updatePayment'])->middleware(\App\Http\Middleware\RecordOperation::class);
             Route::delete('/supplier-payments/{id}', [SupplierController::class, 'destroyPayment']);
         });
 
+        Route::get('/operation-status/{uuid}', [\App\Http\Middleware\RecordOperation::class, 'status'])->whereUuid('uuid')->middleware('throttle:60,1');
         Route::get('/sales/last/receipt', [SaleController::class, 'lastReceipt'])->middleware('module:sell,sales');
         Route::get('/sales', [SaleController::class, 'index'])->middleware('module:sales');
         Route::middleware('module:sales,customers')->group(function () {
             Route::get('/sales/{id}', [SaleController::class, 'show']);
-            Route::put('/sales/{id}', [SaleController::class, 'update']);
+            Route::put('/sales/{id}', [SaleController::class, 'update'])->middleware(\App\Http\Middleware\RecordOperation::class);
             Route::delete('/sales/{id}', [SaleController::class, 'destroy']);
             Route::post('/sales/{id}/void', [SaleController::class, 'destroy']);
         });
@@ -229,13 +230,13 @@ Route::middleware(['auth:sanctum', VerifyPasswordReset::class, 'business'])->gro
             Route::post('/sales/{id}/print', [SaleController::class, 'print']);
         });
         Route::post('/sales/offline-sync', [SaleController::class, 'offlineSync'])->middleware('module:sell');
-        Route::post('/sales', [SaleController::class, 'store'])->middleware('module:sell');
+        Route::post('/sales', [SaleController::class, 'store'])->middleware('module:sell')->middleware(\App\Http\Middleware\RecordOperation::class);
 
         Route::middleware('module:purchases,transactions')->group(function () {
             Route::get('/purchases', [PurchaseController::class, 'index']);
-            Route::post('/purchases', [PurchaseController::class, 'store']);
+            Route::post('/purchases', [PurchaseController::class, 'store'])->middleware(\App\Http\Middleware\RecordOperation::class);
             Route::get('/purchases/{id}', [PurchaseController::class, 'show']);
-            Route::put('/purchases/{id}', [PurchaseController::class, 'update']);
+            Route::put('/purchases/{id}', [PurchaseController::class, 'update'])->middleware(\App\Http\Middleware\RecordOperation::class);
             Route::delete('/purchases/{id}', [PurchaseController::class, 'destroy']);
             Route::post('/purchases/{id}/void', [PurchaseController::class, 'destroy']);
         });
@@ -243,9 +244,9 @@ Route::middleware(['auth:sanctum', VerifyPasswordReset::class, 'business'])->gro
         Route::middleware('module:expenses,transactions')->group(function () {
             Route::get('/expenses/summary', [ExpenseController::class, 'summary']);
             Route::get('/expenses', [ExpenseController::class, 'index']);
-            Route::post('/expenses', [ExpenseController::class, 'store']);
+            Route::post('/expenses', [ExpenseController::class, 'store'])->middleware(\App\Http\Middleware\RecordOperation::class);
             Route::get('/expenses/{id}', [ExpenseController::class, 'show']);
-            Route::put('/expenses/{id}', [ExpenseController::class, 'update']);
+            Route::put('/expenses/{id}', [ExpenseController::class, 'update'])->middleware(\App\Http\Middleware\RecordOperation::class);
             Route::delete('/expenses/{id}', [ExpenseController::class, 'destroy']);
             Route::post('/expenses/{id}/void', [ExpenseController::class, 'destroy']);
         });

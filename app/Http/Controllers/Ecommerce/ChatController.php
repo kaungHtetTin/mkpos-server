@@ -395,7 +395,9 @@ class ChatController extends Controller
         $product = $commerce->catalogQuery($store)->where('p.id', $productId)->first();
         abort_unless($product, 422, 'This product is not available in this shop. Choose another published product.');
 
-        $snapshot = array_intersect_key($commerce->productView($store, $product), array_flip(['id', 'name', 'price', 'currency', 'unit_name', 'photo_url', 'store_slug']));
+        $view = $commerce->productView($store, $product);
+        $snapshot = array_intersect_key($view, array_flip(['id', 'name', 'price', 'currency', 'unit_name', 'photo_url', 'store_slug']));
+        $snapshot['in_stock_when_shared'] = $view['available_quantity'] > 0;
 
         return $snapshot + ['public_url' => app(Delivery::class)->productUrl($snapshot)];
     }
