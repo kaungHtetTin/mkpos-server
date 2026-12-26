@@ -1,0 +1,1 @@
+import"./rolldown-runtime-XKyaHtl9.js";import{Q as e,Z as t}from"./common-CfRMs_e3.js";import{TransactionsScreen as n}from"./TransactionsScreen-BSC3BTZ5.js";e();var r=t();function i(){return(0,r.jsx)(n,{view:`sales`})}export{i as SalesHistoryScreen};
