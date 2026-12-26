@@ -23,3 +23,12 @@ RewriteRule \.[^/]+$ - [R=404,L]
 
 # Direct links and browser refreshes enter the client-side router.
 RewriteRule ^ index.html [L]
+
+<IfModule mod_headers.c>
+  Header always set Cache-Control "no-cache"
+  Header always set X-Content-Type-Options "nosniff"
+</IfModule>
+<IfModule mod_mime.c>
+  AddType application/wasm .wasm
+  AddType application/javascript .mjs
+</IfModule>

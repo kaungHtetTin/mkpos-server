@@ -1,5 +1,6 @@
-﻿{
+{
+    "built_at_utc":  "2026-12-26T13:49:39.9637455+00:00",
+    "renderer":  "flutter",
     "version":  "3.1.1",
-    "application":  "frontend",
-    "built_at_utc":  "2026-12-24T07:03:34.6083834+00:00"
+    "application":  "frontend"
 }
