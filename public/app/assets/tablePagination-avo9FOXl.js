@@ -1,0 +1,1 @@
+async function e(e,t,n){let r=(t-1)*n,i=await e(Math.min(n,50),r);if(n<=50||i.items.length<50||i.total<=r+50)return i;let a=await e(n-50,r+50);return{...i,items:[...i.items,...a.items]}}export{e as t};
